@@ -1,0 +1,16 @@
+// Agnostic keybind snippets for ~/.config/niri/config.d/70-binds.kdl
+// Copy and paste manually inside your `binds { ... }` block.
+// Routes actions through niri-shell-switcher so shortcuts never reactivate an inactive shell.
+
+// Visual shell picker (Quickshell default, auto-fallback to rofi/fuzzel/fzf).
+Mod+Alt+S repeat=false { spawn "niri-shell-switcher" "menu"; }
+
+// Agnostic shell actions delegated to the active adapter (inir / noctalia).
+Mod+Space repeat=false { spawn "niri-shell-switcher" "action" "launcher"; }
+Mod+Alt+L allow-when-locked=true { spawn "niri-shell-switcher" "action" "lock"; }
+Mod+Comma { spawn "niri-shell-switcher" "action" "settings"; }
+Mod+Shift+S { spawn "niri-shell-switcher" "action" "screenshot"; }
+Alt+Tab { spawn "niri-shell-switcher" "action" "window-switcher"; }
+
+// Optional: iNiR has no standalone OSD toggle (triggered by audio/brightness keys).
+// Mod+Shift+I { spawn "niri-shell-switcher" "action" "osd"; }

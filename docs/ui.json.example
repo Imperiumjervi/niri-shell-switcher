@@ -1,0 +1,13 @@
+{
+  "_doc": {
+    "destination": "~/.config/niri-shell-switcher/ui.json",
+    "theme": "Theme name. Resolved first in ~/.config/niri-shell-switcher/themes/<theme>/Theme.qml, then ui/themes/<theme>/Theme.qml (fallback: default).",
+    "backgroundMode": "Allowed values: 'solid' (flat color), 'image' (PreserveAspectCrop), or 'video' (.mp4/.webm via conditional QtMultimedia Loader).",
+    "backgroundColor": "Hex background color (default '#000000'). Also used as fallback if image/video loading fails.",
+    "backgroundPath": "Absolute path to a local image or video (e.g. '/home/user/Videos/bg.mp4' or '/home/user/Pictures/wall.png')."
+  },
+  "theme": "default",
+  "backgroundMode": "solid",
+  "backgroundColor": "#000000",
+  "backgroundPath": ""
+}

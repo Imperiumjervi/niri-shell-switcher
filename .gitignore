@@ -1,0 +1,28 @@
+# Runtime logs and backups
+logs/
+*.log
+*.bak
+*.bak.*
+
+# Never commit copyrighted/personal video files (keep only assets/preview/*.mp4)
+*.mp4
+*.webm
+*.mkv
+!assets/preview/*.mp4
+
+# Internal agent / workflow files (kept locally, excluded from public repo)
+.agent/
+.agents/
+.antigravity/
+AGENTS.md
+docs/memory/
+docs/PLAN.md
+record-take*.fish
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.tmp
+tmp/
