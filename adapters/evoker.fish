@@ -1,0 +1,364 @@
+# Adaptador Evoker Shell para niri-shell-switcher (runtime=binary, Etapa 3).
+# Gestiona evoker daemon, backdrop temporal, swayidle opcional y limpieza de wf-recorder/marcadores
+# sin tocar ~/.config/niri/config.d/50-startup.kdl ni interferir con iNiR o Noctalia.
+
+set -g EVOKER_REGEX '(^|/)evoker[[:space:]]+daemon([[:space:]]|$)'
+set -g EVOKER_BACKDROP_START "// >>> evoker-backdrop >>>"
+set -g EVOKER_BACKDROP_END "// <<< evoker-backdrop <<<"
+
+function _evoker_bin
+    if test -x "$HOME/.local/bin/evoker"
+        echo "$HOME/.local/bin/evoker"
+    else if command -q evoker
+        command -s evoker
+    else
+        echo "$HOME/.local/bin/evoker"
+    end
+end
+
+function _evoker_rt_dir
+    if set -q XDG_RUNTIME_DIR; and test -n "$XDG_RUNTIME_DIR"
+        echo "$XDG_RUNTIME_DIR/evoker"
+    else
+        echo "/tmp/evoker-"(id -u)
+    end
+end
+
+function _evoker_cfg_dir
+    if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
+        echo "$XDG_CONFIG_HOME/evoker"
+    else
+        echo "$HOME/.config/evoker"
+    end
+end
+
+function _evoker_state_dir
+    if set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"
+        echo "$XDG_STATE_HOME/evoker"
+    else
+        echo "$HOME/.local/state/evoker"
+    end
+end
+
+function _evoker_sock
+    echo (_evoker_rt_dir)"/ipc.sock"
+end
+
+function _evoker_pid_file
+    echo (_evoker_rt_dir)"/pid"
+end
+
+function _evoker_backdrop_enable
+    set -l rules "$HOME/.config/niri/config.d/80-layer-rules.kdl"
+    if not test -f "$rules"
+        return 0
+    end
+    if grep -qF "$EVOKER_BACKDROP_START" "$rules" 2>/dev/null
+        return 0
+    end
+    set -l sdir (_evoker_state_dir)
+    mkdir -p "$sdir" 2>/dev/null
+    set -l bak "$sdir/80-layer-rules.kdl.bak"
+    if not test -f "$bak"
+        cp -a "$rules" "$bak" 2>/dev/null
+    end
+    printf '%s\n' "$EVOKER_BACKDROP_START" "layer-rule {" '    match namespace="^evoker:backdrop$"' "    place-within-backdrop true" "    opacity 1.0" "}" "$EVOKER_BACKDROP_END" >> "$rules"
+    niri msg action load-config-file >/dev/null 2>&1; or true
+end
+
+function _evoker_backdrop_disable
+    set -l rules "$HOME/.config/niri/config.d/80-layer-rules.kdl"
+    set -l bak (_evoker_state_dir)"/80-layer-rules.kdl.bak"
+    if test -f "$rules"; and grep -qF "$EVOKER_BACKDROP_START" "$rules" 2>/dev/null
+        set -l tmp "$rules.evoker.tmp"
+        awk -v s="$EVOKER_BACKDROP_START" -v e="$EVOKER_BACKDROP_END" '$0==s{skip=1;next} $0==e{skip=0;next} !skip{print}' "$rules" > "$tmp"
+        and mv "$tmp" "$rules"
+        niri msg action load-config-file >/dev/null 2>&1; or true
+    end
+    rm -f "$bak" 2>/dev/null
+end
+
+function _evoker_swayidle_start
+    if not command -q swayidle
+        echo "evoker: aviso: swayidle no instalado; inactividad automatica desactivada." >&2
+        return 0
+    end
+    set -l conf (_evoker_cfg_dir)"/swayidle.conf"
+    if not test -f "$conf"
+        return 0
+    end
+    set -l rt (_evoker_rt_dir)
+    mkdir -p "$rt" 2>/dev/null
+    set -l pf "$rt/swayidle.pid"
+    if test -f "$pf"
+        set -l old_pid (string trim < "$pf" 2>/dev/null)
+        if string match -qr '^[1-9][0-9]*$' -- "$old_pid"; and test -r "/proc/$old_pid/cmdline"
+            set -l cmd (tr "\0" " " < "/proc/$old_pid/cmdline" 2>/dev/null)
+            if string match -q -- "*swayidle*" "$cmd"
+                return 0
+            end
+        end
+        rm -f "$pf" 2>/dev/null
+    end
+    setsid swayidle -w -C "$conf" >/dev/null 2>&1 &
+    set -l spid $last_pid
+    disown $spid 2>/dev/null
+    if string match -qr '^[1-9][0-9]*$' -- "$spid"
+        echo $spid > "$pf"
+    end
+end
+
+function _evoker_swayidle_stop
+    set -l pf (_evoker_rt_dir)"/swayidle.pid"
+    if test -f "$pf"
+        set -l pid (string trim < "$pf" 2>/dev/null)
+        if string match -qr '^[1-9][0-9]*$' -- "$pid"; and test -r "/proc/$pid/cmdline"
+            set -l cmd (tr "\0" " " < "/proc/$pid/cmdline" 2>/dev/null)
+            if string match -q -- "*swayidle*" "$cmd"
+                kill -TERM "$pid" 2>/dev/null
+                for i in (seq 1 10)
+                    if not kill -0 "$pid" 2>/dev/null
+                        break
+                    end
+                    sleep 0.1
+                end
+            end
+        end
+        rm -f "$pf" 2>/dev/null
+    end
+end
+
+function _evoker_rec_stop
+    set -l pf (_evoker_rt_dir)"/rec.pid"
+    if test -f "$pf"
+        set -l pid (string trim < "$pf" 2>/dev/null)
+        if string match -qr '^[1-9][0-9]*$' -- "$pid"; and test -r "/proc/$pid/cmdline"
+            set -l cmd (tr "\0" " " < "/proc/$pid/cmdline" 2>/dev/null)
+            if string match -q -- "*wf-recorder*" "$cmd"
+                kill -INT "$pid" 2>/dev/null
+                for i in (seq 1 25)
+                    if not kill -0 "$pid" 2>/dev/null
+                        break
+                    end
+                    sleep 0.1
+                end
+                if kill -0 "$pid" 2>/dev/null
+                    kill -TERM "$pid" 2>/dev/null
+                end
+            end
+        end
+        rm -f "$pf" 2>/dev/null
+    end
+end
+
+function adapter_meta
+    echo "NAME=evoker"
+    echo "DISPLAY_NAME=Evoker Shell"
+    echo "DESCRIPTION=Shell Wayland nativa en Rust (TUI opaca, bajo RSS)"
+    echo "ICON=$PROJECT_ROOT/assets/logos/default.svg"
+    echo "RUNTIME=binary"
+    echo "EXCLUSIVE_DBUS=1"
+    echo "CONFIG_DIR=$HOME/.config/evoker"
+end
+
+function adapter_check
+    set -l missing
+    set -l bin (_evoker_bin)
+    if not test -x "$bin"
+        set -a missing "falta binario ejecutable $bin (ejecuta scripts/install.fish)"
+    end
+    if not command -q setsid
+        set -a missing "falta binario setsid"
+    end
+    if test (count $missing) -gt 0
+        string join "; " -- $missing
+        return 1
+    end
+    return 0
+end
+
+function adapter_status
+    if rt_binary_status evoker "$EVOKER_REGEX"
+        return 0
+    end
+    set -l pf (_evoker_pid_file)
+    if test -f "$pf"
+        set -l pid (string trim < "$pf" 2>/dev/null)
+        if _rt_pid_valid "$pid" "$EVOKER_REGEX"
+            return 0
+        end
+    end
+    return 1
+end
+
+function adapter_start
+    _evoker_backdrop_enable
+    _evoker_swayidle_start
+    set -l bin (_evoker_bin)
+    rt_binary_start evoker "$EVOKER_REGEX" (_rt_log_dir)"/evoker.log" "$bin" daemon
+end
+
+function adapter_is_ready
+    if not adapter_status
+        return 1
+    end
+    set -l sock (_evoker_sock)
+    if not test -S "$sock"
+        return 1
+    end
+    set -l bin (_evoker_bin)
+    "$bin" ctl ping >/dev/null 2>&1
+end
+
+function adapter_stop
+    set -l bin (_evoker_bin)
+    set -l sock (_evoker_sock)
+    if test -S "$sock"; and test -x "$bin"
+        "$bin" ctl quit >/dev/null 2>&1
+        for i in (seq 1 25)
+            if not adapter_status
+                rm -f (_rt_runtime_dir)"/evoker.pid" (_rt_runtime_dir)"/evoker.started_at"
+                _evoker_rec_stop
+                _evoker_swayidle_stop
+                rm -f (_evoker_rt_dir)"/caffeine" 2>/dev/null
+                _evoker_backdrop_disable
+                return 0
+            end
+            sleep 0.1
+        end
+    end
+    rt_binary_stop evoker "$EVOKER_REGEX" 5
+    set -l pf (_evoker_pid_file)
+    if test -f "$pf"
+        set -l pid (string trim < "$pf" 2>/dev/null)
+        if _rt_pid_valid "$pid" "$EVOKER_REGEX"
+            _rt_stop_pid "$pid" "$EVOKER_REGEX" 5
+        end
+    end
+    _evoker_rec_stop
+    _evoker_swayidle_stop
+    rm -f (_evoker_rt_dir)"/caffeine" 2>/dev/null
+    _evoker_backdrop_disable
+    not adapter_status
+end
+
+function adapter_action
+    set -l action $argv[1]
+    set -l bin (_evoker_bin)
+    if not test -x "$bin"
+        echo "evoker: binario no encontrado en $bin" >&2
+        return 1
+    end
+    switch "$action"
+        case "launcher"
+            "$bin" ctl launcher toggle apps
+        case "ascii" "launcher-ascii"
+            "$bin" ctl launcher toggle ascii
+        case "clip" "clipboard" "launcher-clip"
+            "$bin" ctl launcher toggle clip
+        case "gallery" "wallpaper"
+            "$bin" ctl gallery toggle
+        case "screenshot" "cap"
+            if test (count $argv) -ge 2
+                "$bin" ctl cap $argv[2]
+            else
+                "$bin" ctl cap ui
+            end
+        case "screenshot-screen"
+            "$bin" ctl cap screen
+        case "screenshot-window"
+            "$bin" ctl cap window
+        case "rec"
+            if test (count $argv) -ge 2
+                "$bin" ctl rec $argv[2]
+            else
+                "$bin" ctl rec toggle
+            end
+        case "window-switcher"
+            niri msg action toggle-overview
+        case "calendar"
+            "$bin" ctl calendar toggle
+        case "weather"
+            "$bin" ctl weather refresh
+        case "media"
+            if test (count $argv) -ge 2
+                "$bin" ctl media $argv[2]
+            else
+                "$bin" ctl media toggle
+            end
+        case "lyrics"
+            "$bin" ctl lyrics toggle
+        case "quick"
+            "$bin" ctl quick toggle
+        case "dnd"
+            if test (count $argv) -ge 2
+                "$bin" ctl dnd $argv[2]
+            else
+                "$bin" ctl dnd toggle
+            end
+        case "caffeine"
+            if test (count $argv) -ge 2
+                "$bin" ctl caffeine $argv[2]
+            else
+                "$bin" ctl caffeine toggle
+            end
+        case "wifi"
+            if test (count $argv) -ge 2
+                "$bin" ctl wifi $argv[2]
+            else
+                "$bin" ctl wifi toggle
+            end
+        case "bluetooth"
+            if test (count $argv) -ge 2
+                "$bin" ctl bluetooth $argv[2]
+            else
+                "$bin" ctl bluetooth toggle
+            end
+        case "audio"
+            "$bin" ctl audio toggle
+        case "metrics"
+            "$bin" ctl metrics toggle
+        case "lock"
+            "$bin" ctl lock
+        case "power" "power-menu" "session"
+            "$bin" ctl power toggle
+        case "power-profile" "profile"
+            "$bin" ctl power-profile toggle
+        case "osd"
+            if test (count $argv) -ge 2
+                "$bin" ctl osd show $argv[2..-1]
+            else
+                "$bin" ctl osd show volume
+            end
+        case "notifications-clear"
+            "$bin" ctl notifications clear
+        case "bar-toggle"
+            "$bin" ctl bar toggle
+        case "bar-top"
+            "$bin" ctl bar toggle top
+        case "bar-bottom"
+            "$bin" ctl bar toggle bottom
+        case "reload"
+            "$bin" ctl reload
+        case "settings"
+            "$bin" ctl quick toggle
+        case "close-window"
+            niri msg action close-window
+        case "brightness"
+            set -l sub "increment"
+            if test (count $argv) -ge 2
+                set sub "$argv[2]"
+            end
+            switch "$sub"
+                case "increment" "up"
+                    brightnessctl set +5% >/dev/null 2>&1
+                    "$bin" ctl osd show brightness >/dev/null 2>&1
+                case "decrement" "down"
+                    brightnessctl set 5%- >/dev/null 2>&1
+                    "$bin" ctl osd show brightness >/dev/null 2>&1
+            end
+        case "*"
+            echo "evoker: accion '$action' no soportada." >&2
+            return 1
+    end
+end

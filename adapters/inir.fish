@@ -72,6 +72,41 @@ function adapter_action
         case "osd"
             echo "inir: accion 'osd' no tiene equivalente directo (usa inir audio/brightness)." >&2
             return 1
+        case "clip" "clipboard" "launcher-clip"
+            inir clipboard toggle
+        case "gallery" "wallpaper"
+            inir wallpaperSelector toggle
+        case "power" "session"
+            inir session toggle
+        case "rec" "record"
+            inir region recordWithSound
+        case "close-window"
+            inir close-window
+        case "media"
+            set -l sub "playPause"
+            if test (count $argv) -ge 2
+                switch "$argv[2]"
+                    case "play-pause" "playPause" "toggle"
+                        set sub "playPause"
+                    case "next"
+                        set sub "next"
+                    case "prev" "previous"
+                        set sub "previous"
+                end
+            end
+            inir mpris "$sub"
+        case "audio"
+            set -l sub "mute"
+            if test (count $argv) -ge 2
+                set sub "$argv[2]"
+            end
+            inir audio "$sub"
+        case "brightness"
+            set -l sub "increment"
+            if test (count $argv) -ge 2
+                set sub "$argv[2]"
+            end
+            inir brightness "$sub"
         case "*"
             echo "inir: accion '$action' no soportada." >&2
             return 1
