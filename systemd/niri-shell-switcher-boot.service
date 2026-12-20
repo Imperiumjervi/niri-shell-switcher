@@ -2,14 +2,13 @@
 Description=Start persisted niri desktop shell via niri-shell-switcher
 PartOf=niri.service
 After=niri.service
-Before=xdg-desktop-autostart.target
+Before=xdg-desktop-autostart.target inir.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecCondition=/usr/bin/systemctl --user is-active --quiet niri.service
 ExecStart=%h/.local/bin/niri-shell-switcher boot
-ExecStop=/usr/bin/rm -f %t/niri-shell-switcher/block-inir
 TimeoutStartSec=25
 
 [Install]

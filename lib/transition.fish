@@ -1,5 +1,30 @@
 # Logica de transicion segura (Modo A/B, timeout, rollback, guard flags y boot).
 
+function _guard_dir
+    if set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"
+        echo "$XDG_STATE_HOME/niri-shell-switcher"
+    else
+        echo "$HOME/.local/state/niri-shell-switcher"
+    end
+end
+
+function _stop_other_running_shells
+    set -l active $argv[1]
+    for name in (_list_adapter_names)
+        if test "$name" = "$active"
+            continue
+        end
+        if _load_adapter "$name"; and adapter_status >/dev/null 2>&1
+            _set_guard_flag "$name"
+            _load_adapter "$name"
+            _log WARN "clash-guard: deteniendo shell intrusa '$name' (activa: '$active')"
+            adapter_stop >/dev/null 2>&1
+        end
+    end
+    _load_adapter "$active" >/dev/null 2>&1
+    return 0
+end
+
 function _adapter_guard_flag
     set -l name $argv[1]
     if _load_adapter "$name"
@@ -15,20 +40,27 @@ end
 
 function _clear_guard_flag
     set -l name $argv[1]
+    set -l gdir (_guard_dir)
     set -l flag (_adapter_guard_flag "$name")
-    if test $status -eq 0; and test -e "$RUNTIME_DIR/$flag"
-        rm -f "$RUNTIME_DIR/$flag"
-        _log INFO "guard: eliminado $RUNTIME_DIR/$flag ($name)"
+    if test $status -eq 0
+        if test -e "$gdir/$flag"
+            rm -f "$gdir/$flag"
+            _log INFO "guard: eliminado $gdir/$flag ($name)"
+        end
+        if test -e "$RUNTIME_DIR/$flag"
+            rm -f "$RUNTIME_DIR/$flag"
+        end
     end
 end
 
 function _set_guard_flag
     set -l name $argv[1]
+    set -l gdir (_guard_dir)
     set -l flag (_adapter_guard_flag "$name")
     if test $status -eq 0
-        mkdir -p "$RUNTIME_DIR"
-        touch "$RUNTIME_DIR/$flag"
-        _log INFO "guard: creado $RUNTIME_DIR/$flag ($name)"
+        mkdir -p "$gdir"
+        touch "$gdir/$flag"
+        _log INFO "guard: creado $gdir/$flag ($name)"
     end
 end
 
@@ -43,9 +75,10 @@ function _apply_other_guard_flags
             set -l meta (adapter_meta 2>/dev/null)
             set -l flag (_kv_get GUARD_FLAG $meta)
             if test -n "$flag"; and _valid_name "$flag"
-                mkdir -p "$RUNTIME_DIR"
-                touch "$RUNTIME_DIR/$flag"
-                _log INFO "guard: creado $RUNTIME_DIR/$flag (otro adaptador: $name)"
+                set -l gdir (_guard_dir)
+                mkdir -p "$gdir"
+                touch "$gdir/$flag"
+                _log INFO "guard: creado $gdir/$flag (otro adaptador: $name)"
             end
         end
     end
@@ -112,6 +145,10 @@ function _do_switch
     end
 
     if test -n "$current"; and test "$current" = "$target"
+        if test "$dry_run" != "1"
+            _apply_other_guard_flags "$target"
+            _stop_other_running_shells "$target"
+        end
         _log INFO "switch: '$target' ya esta activa (dry_run=$dry_run)"
         echo "La shell '$target' ya esta activa; sin cambios."
         return 0
@@ -299,11 +336,14 @@ function _do_boot
 
     if test "$active_shell" = "$target"
         _apply_other_guard_flags "$target"
+        _stop_other_running_shells "$target"
         _record_running_state "$target" 0
         echo "Boot: '$target' ya esta activa."
         return 0
     end
 
+    _apply_other_guard_flags "$target"
+    _stop_other_running_shells "$target"
     _clear_guard_flag "$target"
     _load_adapter "$target"
     _log INFO "boot: iniciando '$target'"

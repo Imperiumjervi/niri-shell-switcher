@@ -172,5 +172,5 @@ echo "     # Si usabas inir.service en niri.service.wants/, quita solo ese symli
 echo "  2. Drop-in opcional para bloquear reactivacion accidental de iNiR (GUARD_FLAG=block-inir):"
 echo "     Crear ~/.config/systemd/user/inir.service.d/99-switcher-guard.conf con:"
 echo "     [Unit]"
-echo "     ConditionPathExists=!%t/niri-shell-switcher/block-inir"
+echo "     ConditionPathExists=!%h/.local/state/niri-shell-switcher/block-inir"
 echo "  3. Keybinds en niri: revisa docs/niri-keybinds.kdl.example."
