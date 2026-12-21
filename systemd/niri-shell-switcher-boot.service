@@ -1,6 +1,7 @@
 [Unit]
 Description=Start persisted niri desktop shell via niri-shell-switcher
-PartOf=niri.service
+BindsTo=niri.service
+Conflicts=niri-shutdown.target
 After=niri.service
 Before=xdg-desktop-autostart.target inir.service
 
